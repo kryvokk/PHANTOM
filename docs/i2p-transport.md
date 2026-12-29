@@ -10,9 +10,9 @@ tunnels. Bound it with the supplied context if needed. `Dial` and `Accept`
 use their contexts to cancel opening or waiting for a stream. The caller must
 close returned connections.
 
-The session uses a transient destination. `Destination()` returns its public
-address, which changes when a new session is created. Persistent identity and
-secure private-key storage remain future work. Do not treat this address alone
+The default Open function uses a transient destination. OpenWithKey restores a
+persistent destination. The application stores the private key in a private
+local file without encryption. Destination() returns the public address. Do not treat this address alone
 as proof of a peer's identity.
 
 A local I2P router with SAM enabled is required for real traffic. Java I2P may

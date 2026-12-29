@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -18,7 +19,6 @@ import (
 const maxLine = 65536
 
 // Session owns a SAM control connection. Closing it terminates its streams.
-// The current implementation uses a transient destination.
 type Session struct {
 	address     string
 	timeout     time.Duration
@@ -33,8 +33,16 @@ type Session struct {
 // Open creates a transient streaming session. Tunnel creation may take a minute
 // or longer; use the caller's context to bound the entire operation.
 func Open(ctx context.Context, address string, timeout time.Duration) (*Session, error) {
+	return OpenWithKey(ctx, address, timeout, "")
+}
+
+// OpenWithKey uses a SAM private destination key, or a transient one if empty.
+func OpenWithKey(ctx context.Context, address string, timeout time.Duration, key string) (*Session, error) {
 	if timeout <= 0 {
 		return nil, errors.New("SAM handshake timeout must be positive")
+	}
+	if key != "" && !ValidPrivateKey(key) {
+		return nil, errors.New("invalid SAM private destination key")
 	}
 	var id [16]byte
 	if _, err := rand.Read(id[:]); err != nil {
@@ -46,7 +54,13 @@ func Open(ctx context.Context, address string, timeout time.Duration) (*Session,
 		return nil, err
 	}
 	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	err = command(conn, reader, "SESSION CREATE STYLE=STREAM ID="+s.id+" DESTINATION=TRANSIENT SIGNATURE_TYPE=7 i2cp.leaseSetEncType=4", "SESSION", "STATUS")
+	destination := key
+	options := ""
+	if destination == "" {
+		destination = "TRANSIENT"
+		options = " SIGNATURE_TYPE=7"
+	}
+	err = command(conn, reader, "SESSION CREATE STYLE=STREAM ID="+s.id+" DESTINATION="+destination+options+" i2cp.leaseSetEncType=4", "SESSION", "STATUS")
 	if err == nil {
 		s.destination, err = ownDestination(conn, reader)
 	}
@@ -65,6 +79,49 @@ func Open(ctx context.Context, address string, timeout time.Duration) (*Session,
 		s.Close()
 	}()
 	return s, nil
+}
+
+var i2pBase64 = base64.NewEncoding("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-~")
+
+// ValidPrivateKey checks the encoding and minimum length of a SAM private key.
+func ValidPrivateKey(key string) bool {
+	if len(key) > maxLine/2 || strings.ContainsAny(key, "\r\n") {
+		return false
+	}
+	raw, err := i2pBase64.DecodeString(key)
+	return err == nil && len(raw) >= 663
+}
+
+// GenerateKey asks the router to generate a persistent destination key.
+// The returned secret must never be logged.
+func GenerateKey(ctx context.Context, address string, timeout time.Duration) (string, error) {
+	if timeout <= 0 {
+		return "", errors.New("SAM handshake timeout must be positive")
+	}
+	s := &Session{address: address, timeout: timeout}
+	conn, reader, err := s.hello(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer conn.Close()
+	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	defer stop()
+	if _, err := io.WriteString(conn, "DEST GENERATE SIGNATURE_TYPE=7\n"); err != nil {
+		return "", fmt.Errorf("request destination key: %w", err)
+	}
+	line, err := readLine(reader)
+	if err != nil {
+		return "", fmt.Errorf("read destination key: %w", err)
+	}
+	fields := strings.Fields(line)
+	if len(fields) >= 3 && fields[0] == "DEST" && fields[1] == "REPLY" {
+		for _, field := range fields[2:] {
+			if key, ok := strings.CutPrefix(field, "PRIV="); ok && ValidPrivateKey(key) {
+				return key, nil
+			}
+		}
+	}
+	return "", errors.New("invalid SAM destination key response")
 }
 
 func (s *Session) Close() error {

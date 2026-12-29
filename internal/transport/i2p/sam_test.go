@@ -3,6 +3,7 @@ package i2p
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"net"
@@ -40,6 +41,9 @@ func fakeSAM(t *testing.T) string {
 					return
 				}
 				switch {
+				case line == "DEST GENERATE SIGNATURE_TYPE=7\n":
+					key := base64.StdEncoding.EncodeToString(make([]byte, 663))
+					fmt.Fprintf(c, "DEST REPLY PUB=public PRIV=%s\n", key)
 				case strings.HasPrefix(line, "SESSION CREATE STYLE=STREAM "):
 					// Never log the destination/private key returned by SAM.
 					fmt.Fprint(c, "SESSION STATUS RESULT=OK DESTINATION=test\n")
@@ -60,6 +64,24 @@ func fakeSAM(t *testing.T) string {
 		}
 	}()
 	return ln.Addr().String()
+}
+
+func TestPersistentKey(t *testing.T) {
+	address := fakeSAM(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	key, err := GenerateKey(ctx, address, time.Second)
+	if err != nil || !ValidPrivateKey(key) {
+		t.Fatalf("generate key: %v", err)
+	}
+	session, err := OpenWithKey(ctx, address, time.Second, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if session.Destination() == "" {
+		t.Fatal("missing destination")
+	}
 }
 
 func TestSessionStreams(t *testing.T) {

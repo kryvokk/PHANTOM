@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 
 	"github.com/kryvokk/PHANTOM/internal/app"
@@ -19,6 +20,7 @@ func main() {
 
 func run() int {
 	path := flag.String("config", "", "path to YAML configuration")
+	identityPath := flag.String("identity", "", "private identity file (default: user config directory)")
 	flag.Parse()
 
 	cfg, err := config.Load(*path)
@@ -37,7 +39,18 @@ func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	if *identityPath == "" {
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		*identityPath = filepath.Join(dir, "phantom", "identity.key")
+	}
 	application := app.New(logger)
-	application.Run(ctx)
+	if err := application.RunNetworked(ctx, cfg.I2P, *identityPath); err != nil {
+		logger.Error("PHANTOM failed", "error", err)
+		return 1
+	}
 	return 0
 }

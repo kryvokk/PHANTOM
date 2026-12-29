@@ -78,7 +78,7 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 1 {
+	if version > 2 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -102,13 +102,20 @@ PRAGMA user_version = 1;
 		if err != nil {
 			return err
 		}
+		version = 1
+	}
+	if version == 1 {
+		if _, err := tx.ExecContext(ctx, "ALTER TABLE contacts ADD COLUMN destination TEXT NOT NULL DEFAULT ''; PRAGMA user_version = 2;"); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
 
 type Contact struct {
-	Name string
-	Key  secure.PublicKey
+	Name        string
+	Key         secure.PublicKey
+	Destination string
 }
 
 // AddTrustedContact records a key only after the caller has verified its fingerprint.
@@ -120,8 +127,8 @@ func (s *Store) AddTrustedContact(ctx context.Context, contact Contact) (string,
 	if len(contact.Name) == 0 || len(contact.Name) > 256 {
 		return "", errors.New("invalid contact name")
 	}
-	_, err = s.db.ExecContext(ctx, "INSERT INTO contacts(fingerprint,name,signing,encryption) VALUES(?,?,?,?)",
-		fp, contact.Name, []byte(contact.Key.Signing), contact.Key.Encryption)
+	_, err = s.db.ExecContext(ctx, "INSERT INTO contacts(fingerprint,name,signing,encryption,destination) VALUES(?,?,?,?,?)",
+		fp, contact.Name, []byte(contact.Key.Signing), contact.Key.Encryption, contact.Destination)
 	if err != nil {
 		return "", fmt.Errorf("add contact: %w", err)
 	}
@@ -131,8 +138,8 @@ func (s *Store) AddTrustedContact(ctx context.Context, contact Contact) (string,
 func (s *Store) Contact(ctx context.Context, fingerprint string) (Contact, error) {
 	var c Contact
 	var signing []byte
-	err := s.db.QueryRowContext(ctx, "SELECT name,signing,encryption FROM contacts WHERE fingerprint=?", fingerprint).
-		Scan(&c.Name, &signing, &c.Key.Encryption)
+	err := s.db.QueryRowContext(ctx, "SELECT name,signing,encryption,destination FROM contacts WHERE fingerprint=?", fingerprint).
+		Scan(&c.Name, &signing, &c.Key.Encryption, &c.Destination)
 	c.Key.Signing = signing
 	if err != nil {
 		return Contact{}, fmt.Errorf("get contact: %w", err)
@@ -145,7 +152,7 @@ func (s *Store) Contact(ctx context.Context, fingerprint string) (Contact, error
 }
 
 func (s *Store) Contacts(ctx context.Context) ([]Contact, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT name,signing,encryption FROM contacts ORDER BY name,fingerprint")
+	rows, err := s.db.QueryContext(ctx, "SELECT name,signing,encryption,destination FROM contacts ORDER BY name,fingerprint")
 	if err != nil {
 		return nil, err
 	}
@@ -154,7 +161,7 @@ func (s *Store) Contacts(ctx context.Context) ([]Contact, error) {
 	for rows.Next() {
 		var c Contact
 		var signing []byte
-		if err := rows.Scan(&c.Name, &signing, &c.Key.Encryption); err != nil {
+		if err := rows.Scan(&c.Name, &signing, &c.Key.Encryption, &c.Destination); err != nil {
 			return nil, err
 		}
 		c.Key.Signing = signing

@@ -17,13 +17,12 @@ Commands
   fingerprint through an independent trusted channel. Verify the destination
   with the contact as well. Names and file paths cannot contain spaces.
 - `contacts` lists trusted contacts and fingerprints.
-- `send FINGERPRINT TEXT` sends one encrypted message.
+- `send FINGERPRINT TEXT` queues one encrypted message for sending.
 - `history FINGERPRINT` shows up to 100 recent records.
 - `quit` exits.
 
-Only messages from previously added keys are accepted. A successful send
-means the stream accepted the bytes, and does not confirm delivery. There
-is no offline queue or delivery receipt. Keys and history are unencrypted
+Only messages from previously added keys are accepted. Outgoing messages are queued for retry when opening or writing a stream fails.
+A successful stream write does not confirm delivery. There are no delivery receipts yet. Keys and history are unencrypted
 at rest. Protect the private directory and backups.
 
 The local pipe test exercises the message pipeline. Real I2P delivery still

@@ -61,6 +61,7 @@ func TestChatSendReceive(t *testing.T) {
 	if _, err := ach.command(ctx, "send "+bfp+" hello"); err != nil {
 		t.Fatal(err)
 	}
+	ach.flush(ctx)
 	<-done
 	in, err := b.History(ctx, afp, 10)
 	if err != nil || len(in) != 1 || in[0].Message.Text != "hello" {

@@ -78,7 +78,7 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return err
 	}
-	if version > 2 {
+	if version > 3 {
 		return fmt.Errorf("unsupported database version %d", version)
 	}
 	if version == 0 {
@@ -106,6 +106,19 @@ PRAGMA user_version = 1;
 	}
 	if version == 1 {
 		if _, err := tx.ExecContext(ctx, "ALTER TABLE contacts ADD COLUMN destination TEXT NOT NULL DEFAULT ''; PRAGMA user_version = 2;"); err != nil {
+			return err
+		}
+		version = 2
+	}
+	if version == 2 {
+		if _, err := tx.ExecContext(ctx, `
+CREATE TABLE outbox (
+ contact TEXT NOT NULL REFERENCES contacts(fingerprint),
+ id TEXT NOT NULL, payload BLOB NOT NULL,
+ attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL DEFAULT 0,
+ PRIMARY KEY(contact,id)
+);
+PRAGMA user_version = 3;`); err != nil {
 			return err
 		}
 	}

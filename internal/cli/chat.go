@@ -57,6 +57,20 @@ func (c *Chat) Run(ctx context.Context, in io.Reader) error {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			c.flush(ctx)
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
 		for {
 			conn, _, err := c.transport.Accept(ctx)
 			if err != nil {
@@ -215,33 +229,17 @@ func (c *Chat) command(ctx context.Context, line string) (bool, error) {
 		if len(args) < 3 {
 			return false, errors.New("usage: send FINGERPRINT TEXT")
 		}
-		contact, err := c.store.Contact(ctx, args[1])
-		if err != nil {
+		if _, err := c.store.Contact(ctx, args[1]); err != nil {
 			return false, err
 		}
 		msg, err := protocol.NewMessage(strings.Join(args[2:], " "))
 		if err != nil {
 			return false, err
 		}
-		env, err := c.identity.Seal(contact.Key, msg)
-		if err != nil {
+		if err := c.store.Enqueue(ctx, args[1], msg); err != nil {
 			return false, err
 		}
-		dialCtx, cancel := context.WithTimeout(ctx, 90*time.Second)
-		defer cancel()
-		conn, err := c.transport.Dial(dialCtx, contact.Destination)
-		if err != nil {
-			return false, err
-		}
-		defer conn.Close()
-		conn.SetWriteDeadline(time.Now().Add(20 * time.Second))
-		if err := secure.Write(conn, env); err != nil {
-			return false, err
-		}
-		if err := c.store.SaveMessage(ctx, args[1], storage.Record{Direction: "out", Message: msg}); err != nil {
-			return false, fmt.Errorf("sent but history not saved: %w", err)
-		}
-		c.print("Sent to stream (delivery unconfirmed)\n")
+		c.print("Queued message %s\n", msg.ID)
 	default:
 		return false, errors.New("unknown command")
 	}

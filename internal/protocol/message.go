@@ -23,6 +23,7 @@ const (
 
 type Message struct {
 	Version int       `json:"version"`
+	Kind    string    `json:"kind,omitempty"`
 	ID      string    `json:"id"`
 	SentAt  time.Time `json:"sent_at"`
 	Text    string    `json:"text"`
@@ -40,6 +41,15 @@ func NewMessage(text string) (Message, error) {
 	return msg, nil
 }
 
+func NewReceipt(messageID string) (Message, error) {
+	msg, err := NewMessage(messageID)
+	if err != nil {
+		return Message{}, err
+	}
+	msg.Kind = "receipt"
+	return msg, msg.Validate()
+}
+
 func (m Message) Validate() error {
 	if m.Version != Version {
 		return fmt.Errorf("unsupported protocol version %d", m.Version)
@@ -50,6 +60,15 @@ func (m Message) Validate() error {
 	}
 	if m.SentAt.IsZero() {
 		return errors.New("missing message timestamp")
+	}
+	if m.Kind != "" && m.Kind != "receipt" {
+		return errors.New("invalid message kind")
+	}
+	if m.Kind == "receipt" {
+		ref, err := hex.DecodeString(m.Text)
+		if err != nil || len(ref) != 16 || hex.EncodeToString(ref) != m.Text {
+			return errors.New("invalid receipt reference")
+		}
 	}
 	if !utf8.ValidString(m.Text) || len(m.Text) == 0 || len(m.Text) > MaxTextSize {
 		return errors.New("invalid message text or size")

@@ -21,8 +21,9 @@ Commands
 - `history FINGERPRINT` shows up to 100 recent records.
 - `quit` exits.
 
-Only messages from previously added keys are accepted. Outgoing messages are queued for retry when opening or writing a stream fails.
-A successful stream write does not confirm delivery. There are no delivery receipts yet. Keys and history are unencrypted
+Only messages from previously added keys are accepted. Outgoing messages are queued and retried until the trusted recipient returns
+a signed receipt after saving the message. A receipt confirms storage,
+not that the recipient has read the message. Keys and history are unencrypted
 at rest. Protect the private directory and backups.
 
 The local pipe test exercises the message pipeline. Real I2P delivery still

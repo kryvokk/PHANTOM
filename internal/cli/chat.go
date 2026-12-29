@@ -147,11 +147,22 @@ func (c *Chat) receive(ctx context.Context, conn net.Conn) {
 	if err != nil {
 		return
 	}
-	if err := c.store.Receive(ctx, env.Sender, msg); err != nil {
+	err = c.store.Receive(ctx, env.Sender, msg)
+	if err != nil && !errors.Is(err, storage.ErrDuplicate) {
 		c.print("Receive storage error: %v\n", err)
 		return
 	}
-	c.print("[%s] %q: %q\n", msg.SentAt.Format(time.RFC3339), contact.Name, msg.Text)
+	if err == nil {
+		c.print("[%s] %q: %q\n", msg.SentAt.Format(time.RFC3339), contact.Name, msg.Text)
+	}
+	receipt, err := protocol.NewReceipt(msg.ID)
+	if err != nil {
+		return
+	}
+	ack, err := c.identity.Seal(contact.Key, receipt)
+	if err == nil {
+		_ = secure.Write(conn, ack)
+	}
 }
 
 func (c *Chat) command(ctx context.Context, line string) (bool, error) {

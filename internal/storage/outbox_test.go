@@ -50,7 +50,7 @@ func TestOutboxPersistence(t *testing.T) {
 	if err != nil || len(items) != 0 {
 		t.Fatalf("retry not delayed: %v", err)
 	}
-	if err := s.StreamWritten(ctx, Pending{Contact: fp, Message: msg}); err != nil {
+	if err := s.Acknowledge(ctx, Pending{Contact: fp, Message: msg}); err != nil {
 		t.Fatal(err)
 	}
 	history, err := s.History(ctx, fp, 10)

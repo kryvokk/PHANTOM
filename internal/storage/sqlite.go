@@ -2,6 +2,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -188,11 +189,16 @@ type Record struct {
 	Message   protocol.Message
 }
 
+var ErrDuplicate = errors.New("duplicate message")
+
 // Receive atomically records a verified incoming message and its replay marker.
 // Call only after authenticating the sender and decrypting the message.
 func (s *Store) Receive(ctx context.Context, sender string, msg protocol.Message) error {
 	if err := msg.Validate(); err != nil {
 		return err
+	}
+	if msg.Kind != "" {
+		return errors.New("expected chat message")
 	}
 	data, err := json.Marshal(msg)
 	if err != nil {
@@ -212,7 +218,12 @@ func (s *Store) Receive(ctx context.Context, sender string, msg protocol.Message
 		return err
 	}
 	if n != 1 {
-		return errors.New("duplicate message")
+		var existing []byte
+		err := tx.QueryRowContext(ctx, "SELECT payload FROM messages WHERE contact=? AND id=? AND direction='in'", sender, msg.ID).Scan(&existing)
+		if err == nil && bytes.Equal(existing, data) {
+			return ErrDuplicate
+		}
+		return errors.New("conflicting replay marker")
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO messages(contact,id,direction,sent_at,payload) VALUES(?,?,'in',?,?)",
 		sender, msg.ID, msg.SentAt.UTC().Format("2006-01-02T15:04:05.000000000Z"), data)

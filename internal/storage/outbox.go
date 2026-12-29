@@ -68,9 +68,8 @@ func (s *Store) Due(ctx context.Context, limit int) ([]Pending, error) {
 	return list, rows.Err()
 }
 
-// StreamWritten removes a pending item after a successful stream write.
-// This does not confirm receipt by the peer.
-func (s *Store) StreamWritten(ctx context.Context, p Pending) error {
+// Acknowledge removes an item after the caller verifies a delivery receipt.
+func (s *Store) Acknowledge(ctx context.Context, p Pending) error {
 	_, err := s.db.ExecContext(ctx, "DELETE FROM outbox WHERE contact=? AND id=?", p.Contact, p.Message.ID)
 	return err
 }

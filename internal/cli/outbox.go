@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/kryvokk/PHANTOM/internal/secure"
@@ -29,7 +30,7 @@ func (c *Chat) flush(ctx context.Context) {
 			}
 			continue
 		}
-		if err := c.store.StreamWritten(ctx, p); err != nil {
+		if err := c.store.Acknowledge(ctx, p); err != nil {
 			c.print("Outbox update error: %v\n", err)
 		}
 	}
@@ -56,5 +57,19 @@ func (c *Chat) sendPending(ctx context.Context, p storage.Pending) error {
 	if err := conn.SetWriteDeadline(time.Now().Add(20 * time.Second)); err != nil {
 		return err
 	}
-	return secure.Write(conn, env)
+	if err := secure.Write(conn, env); err != nil {
+		return err
+	}
+	if err := conn.SetReadDeadline(time.Now().Add(30 * time.Second)); err != nil {
+		return err
+	}
+	ack, err := secure.Read(conn)
+	if err != nil {
+		return err
+	}
+	receipt, err := c.identity.VerifyAndDecrypt(contact.Key, ack)
+	if err != nil || receipt.Kind != "receipt" || receipt.Text != p.Message.ID {
+		return errors.New("invalid delivery receipt")
+	}
+	return nil
 }

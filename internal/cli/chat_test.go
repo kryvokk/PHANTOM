@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/kryvokk/PHANTOM/internal/protocol"
 	"github.com/kryvokk/PHANTOM/internal/secure"
 	"github.com/kryvokk/PHANTOM/internal/storage"
 )
@@ -91,5 +92,59 @@ func TestContactRequiresMatchingFingerprint(t *testing.T) {
 	}
 	if _, err := chat.command(context.Background(), "add Alice "+path+" wrong"); err == nil {
 		t.Fatal(errors.New("accepted wrong fingerprint"))
+	}
+}
+
+func TestLostReceiptRetry(t *testing.T) {
+	ctx := context.Background()
+	alice, err := secure.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bob, err := secure.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := storage.Open(ctx, filepath.Join(t.TempDir(), "private", "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	fp, err := store.AddTrustedContact(ctx, storage.Contact{Name: "Alice", Key: alice.Public()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := New(&testTransport{}, bob, store, io.Discard)
+	msg, err := protocol.NewMessage("retry")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := alice.Seal(bob.Public(), msg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		left, right := net.Pipe()
+		done := make(chan struct{})
+		go func() { defer close(done); defer right.Close(); chat.receive(ctx, right) }()
+		if err := secure.Write(left, env); err != nil {
+			t.Fatal(err)
+		}
+		if attempt == 1 {
+			ack, err := secure.Read(left)
+			if err != nil {
+				t.Fatal(err)
+			}
+			receipt, err := alice.VerifyAndDecrypt(bob.Public(), ack)
+			if err != nil || receipt.Kind != "receipt" || receipt.Text != msg.ID {
+				t.Fatalf("invalid receipt: %v", err)
+			}
+		}
+		left.Close()
+		<-done
+	}
+	history, err := store.History(ctx, fp, 10)
+	if err != nil || len(history) != 1 {
+		t.Fatalf("history length %d: %v", len(history), err)
 	}
 }

@@ -28,5 +28,4 @@ at rest. Protect the private directory and backups.
 
 The local pipe test exercises the message pipeline. Real I2P delivery still
 requires a running router and two independently configured instances.
-Replay marking and history saving are separate writes, so a crash between
-them can lose a history entry.
+Incoming history and replay markers are committed in one SQLite transaction.

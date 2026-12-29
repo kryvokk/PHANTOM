@@ -107,8 +107,24 @@ func (i *Identity) Seal(recipient PublicKey, msg protocol.Message) (Envelope, er
 // Open verifies against a trusted peer key before decrypting. Replay state
 // must be shared across all connections from that peer.
 func (i *Identity) Open(peer PublicKey, env Envelope, replay ReplayGuard) (protocol.Message, error) {
+	if replay == nil {
+		return protocol.Message{}, errors.New("missing replay guard")
+	}
+	msg, err := i.VerifyAndDecrypt(peer, env)
+	if err != nil {
+		return protocol.Message{}, err
+	}
+	if err := replay.CheckAndMark(env.Sender, msg.ID); err != nil {
+		return protocol.Message{}, fmt.Errorf("replay check: %w", err)
+	}
+	return msg, nil
+}
+
+// VerifyAndDecrypt authenticates the message without modifying replay state.
+// The caller must atomically record the result and its replay marker before use.
+func (i *Identity) VerifyAndDecrypt(peer PublicKey, env Envelope) (protocol.Message, error) {
 	fail := func() (protocol.Message, error) { return protocol.Message{}, errors.New("invalid secure message") }
-	if replay == nil || env.Version != 1 || len(env.Ciphertext) > maxCiphertext || len(env.Signature) != ed25519.SignatureSize {
+	if env.Version != 1 || len(env.Ciphertext) > maxCiphertext || len(env.Signature) != ed25519.SignatureSize {
 		return fail()
 	}
 	from, err := peer.Fingerprint()
@@ -133,9 +149,6 @@ func (i *Identity) Open(peer PublicKey, env Envelope, replay ReplayGuard) (proto
 	var msg protocol.Message
 	if err := json.Unmarshal(plain, &msg); err != nil || msg.Validate() != nil {
 		return fail()
-	}
-	if err := replay.CheckAndMark(from, msg.ID); err != nil {
-		return protocol.Message{}, fmt.Errorf("replay check: %w", err)
 	}
 	return msg, nil
 }

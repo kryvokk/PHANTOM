@@ -175,6 +175,43 @@ type Record struct {
 	Message   protocol.Message
 }
 
+// Receive atomically records a verified incoming message and its replay marker.
+// Call only after authenticating the sender and decrypting the message.
+func (s *Store) Receive(ctx context.Context, sender string, msg protocol.Message) error {
+	if err := msg.Validate(); err != nil {
+		return err
+	}
+	data, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin receive: %w", err)
+	}
+	defer tx.Rollback()
+	result, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO replay(sender,id) VALUES(?,?)", sender, msg.ID)
+	if err != nil {
+		return fmt.Errorf("record replay marker: %w", err)
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errors.New("duplicate message")
+	}
+	_, err = tx.ExecContext(ctx, "INSERT INTO messages(contact,id,direction,sent_at,payload) VALUES(?,?,'in',?,?)",
+		sender, msg.ID, msg.SentAt.UTC().Format("2006-01-02T15:04:05.000000000Z"), data)
+	if err != nil {
+		return fmt.Errorf("save incoming message: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit incoming message: %w", err)
+	}
+	return nil
+}
+
 // SaveMessage stores a validated message. Payloads are plaintext on disk.
 func (s *Store) SaveMessage(ctx context.Context, contact string, record Record) error {
 	if record.Direction != "in" && record.Direction != "out" {

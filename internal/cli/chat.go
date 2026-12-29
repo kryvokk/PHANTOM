@@ -129,12 +129,12 @@ func (c *Chat) receive(ctx context.Context, conn net.Conn) {
 	if err != nil {
 		return
 	}
-	msg, err := c.identity.Open(contact.Key, env, c.store)
+	msg, err := c.identity.VerifyAndDecrypt(contact.Key, env)
 	if err != nil {
 		return
 	}
-	if err := c.store.SaveMessage(ctx, env.Sender, storage.Record{Direction: "in", Message: msg}); err != nil {
-		c.print("History error: %v\n", err)
+	if err := c.store.Receive(ctx, env.Sender, msg); err != nil {
+		c.print("Receive storage error: %v\n", err)
 		return
 	}
 	c.print("[%s] %q: %q\n", msg.SentAt.Format(time.RFC3339), contact.Name, msg.Text)

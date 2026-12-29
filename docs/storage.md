@@ -7,10 +7,9 @@ and durable replay markers. Pass the store as the replay guard to
 secure.Identity.Open after retrieving the sender's trusted key.
 
 The database and message history are plaintext at rest. Protect the device
-and its backups. The application does not yet open the store or manage
-contact approval in the CLI.
+and its backups. The CLI opens the store and requires explicit fingerprint verification when
+adding contacts.
 
-Replay marking and saving history are currently separate operations. A crash
-between them can leave a marked message without a history entry. A future
-receive pipeline should commit the marker and history in one transaction.
+The CLI verifies and decrypts incoming messages before calling Store.Receive.
+That method commits the replay marker and history entry in one transaction.
 Replay markers are retained indefinitely.

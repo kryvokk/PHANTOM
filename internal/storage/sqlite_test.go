@@ -104,3 +104,83 @@ func TestInvalidHistory(t *testing.T) {
 		t.Fatal("expected invalid limit")
 	}
 }
+
+func TestReceiveAtomic(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "private", "db")
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	peer, err := secure.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp, err := peer.Public().Fingerprint()
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, err := protocol.NewMessage("transaction")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The message insert fails its foreign key after the replay insert.
+	if err := s.Receive(ctx, fp, msg); err == nil {
+		t.Fatal("expected missing contact error")
+	}
+	if _, err := s.AddTrustedContact(ctx, Contact{Name: "peer", Key: peer.Public()}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Receive(ctx, fp, msg); err != nil {
+		t.Fatalf("marker was not rolled back: %v", err)
+	}
+	if err := s.Receive(ctx, fp, msg); err == nil {
+		t.Fatal("accepted duplicate")
+	}
+	history, err := s.History(ctx, fp, 10)
+	if err != nil || len(history) != 1 {
+		t.Fatalf("history length %d: %v", len(history), err)
+	}
+}
+
+func TestConcurrentReceive(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, filepath.Join(t.TempDir(), "private", "db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	peer, err := secure.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	fp, err := s.AddTrustedContact(ctx, Contact{Name: "peer", Key: peer.Public()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	msg, err := protocol.NewMessage("once")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var accepted atomic.Int32
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if s.Receive(ctx, fp, msg) == nil {
+				accepted.Add(1)
+			}
+		}()
+	}
+	wg.Wait()
+	if accepted.Load() != 1 {
+		t.Fatalf("accepted %d", accepted.Load())
+	}
+	history, err := s.History(ctx, fp, 10)
+	if err != nil || len(history) != 1 {
+		t.Fatalf("history length %d: %v", len(history), err)
+	}
+}

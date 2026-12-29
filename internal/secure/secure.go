@@ -106,7 +106,7 @@ func (i *Identity) Seal(recipient PublicKey, msg protocol.Message) (Envelope, er
 
 // Open verifies against a trusted peer key before decrypting. Replay state
 // must be shared across all connections from that peer.
-func (i *Identity) Open(peer PublicKey, env Envelope, replay *ReplayCache) (protocol.Message, error) {
+func (i *Identity) Open(peer PublicKey, env Envelope, replay ReplayGuard) (protocol.Message, error) {
 	fail := func() (protocol.Message, error) { return protocol.Message{}, errors.New("invalid secure message") }
 	if replay == nil || env.Version != 1 || len(env.Ciphertext) > maxCiphertext || len(env.Signature) != ed25519.SignatureSize {
 		return fail()
@@ -134,10 +134,15 @@ func (i *Identity) Open(peer PublicKey, env Envelope, replay *ReplayCache) (prot
 	if err := json.Unmarshal(plain, &msg); err != nil || msg.Validate() != nil {
 		return fail()
 	}
-	if !replay.Accept(from, msg.ID) {
-		return protocol.Message{}, errors.New("duplicate message or replay cache full")
+	if err := replay.CheckAndMark(from, msg.ID); err != nil {
+		return protocol.Message{}, fmt.Errorf("replay check: %w", err)
 	}
 	return msg, nil
+}
+
+// ReplayGuard atomically records a verified message ID or returns an error.
+type ReplayGuard interface {
+	CheckAndMark(sender, id string) error
 }
 
 // Fixed-size fingerprints and a versioned domain separate the signed fields.
@@ -170,4 +175,11 @@ func (c *ReplayCache) Accept(sender, id string) bool {
 	}
 	c.seen[key] = struct{}{}
 	return true
+}
+
+func (c *ReplayCache) CheckAndMark(sender, id string) error {
+	if !c.Accept(sender, id) {
+		return errors.New("duplicate message or replay cache full")
+	}
+	return nil
 }

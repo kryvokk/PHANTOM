@@ -71,23 +71,10 @@ limitations below before using it for sensitive communication.
 - An I2P router with the SAM bridge enabled, such as **i2pd**.
 - A local SAM TCP endpoint, normally `127.0.0.1:7656`.
 
-On Arch Linux or BlackArch, install and start i2pd
-
-```bash
-sudo pacman -Syu i2pd
-sudo systemctl enable --now i2pd
-```
-
-Check the service and listener
-
-```bash
-systemctl status i2pd --no-pager
-ss -ltn | grep 7656
-```
-
-If SAM is disabled, enable the `[sam]` section in the configuration used by
-your i2pd service and restart it. Keep the listener bound to `127.0.0.1`.
-See the [SAM specification](https://i2p.net/en/docs/api/samv3/).
+Install and start an I2P router using the instructions for your environment.
+Enable its SAM bridge and bind it to the loopback interface. The default
+PHANTOM endpoint is `127.0.0.1:7656`. See the
+[SAM specification](https://i2p.net/en/docs/api/samv3/) for details.
 
 ### 2. Run the messenger
 
@@ -120,28 +107,28 @@ go run ./cmd/phantom -identity "$HOME/.config/phantom-test-b/identity.key"
 In the PHANTOM prompt, export a card from each instance
 
 ```text
-card /home/YOUR_USER/.config/phantom-test-a/alice.json
+card alice.json
 ```
 
 ```text
-card /home/YOUR_USER/.config/phantom-test-b/bob.json
+card bob.json
 ```
 
-Replace `YOUR_USER` with your Linux username. Exchange the cards and compare
-the fingerprints printed by each instance through a trusted channel. Verify
-the I2P destinations as well.
+Run both terminals from the same directory so the cards are available to both
+instances. Compare the fingerprints printed by each instance through a trusted
+channel. Verify the I2P destinations as well.
 
 In terminal A, add Bob using his actual fingerprint
 
 ```text
-add Bob /home/YOUR_USER/.config/phantom-test-b/bob.json BOB_FINGERPRINT
+add Bob bob.json BOB_FINGERPRINT
 send BOB_FINGERPRINT Hello from PHANTOM!
 ```
 
 In terminal B, add Alice using her actual fingerprint
 
 ```text
-add Alice /home/YOUR_USER/.config/phantom-test-a/alice.json ALICE_FINGERPRINT
+add Alice alice.json ALICE_FINGERPRINT
 ```
 
 Add both contacts before sending. Replace the uppercase placeholders with

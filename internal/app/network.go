@@ -26,7 +26,10 @@ func (a *App) RunNetworked(ctx context.Context, cfg config.I2PConfig, keyPath st
 	if err != nil {
 		return fmt.Errorf("start I2P session (check router and SAM): %w", err)
 	}
-	defer session.Close()
+	manager := i2p.NewManager(ctx, session, func(attempt context.Context) (i2p.ManagedSession, error) {
+		return i2p.OpenWithKey(attempt, cfg.SAMAddress, cfg.ConnectTimeout, key)
+	})
+	defer manager.Close()
 	dir := filepath.Dir(keyPath)
 	messageID, err := secure.LoadOrCreateIdentity(filepath.Join(dir, "messages.key"))
 	if err != nil {
@@ -38,20 +41,7 @@ func (a *App) RunNetworked(ctx context.Context, cfg config.I2PConfig, keyPath st
 	}
 	defer store.Close()
 
-	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	go func() {
-		select {
-		case <-session.Done():
-			cancel()
-		case <-runCtx.Done():
-		}
-	}()
 	a.logger.Info("PHANTOM started", "version", Version)
-	chat := cli.New(session, messageID, store, os.Stdout)
-	err = chat.Run(runCtx, os.Stdin)
-	if ctx.Err() == nil && runCtx.Err() != nil {
-		return fmt.Errorf("I2P session disconnected")
-	}
-	return err
+	chat := cli.New(manager, messageID, store, os.Stdout)
+	return chat.Run(ctx, os.Stdin)
 }
